@@ -22,3 +22,4 @@
 
 ## 3. كيف ترفعها إلى Google Play؟
 بعد رفع السيرفر، يمكنك تغليف الموقع كـ تطبيق أندرويد باستخدام **Capacitor** داخل **Android Studio** وتصدير ملف `.aab` الموقّع لرفعه على Google Play Console.
+public/index.html
