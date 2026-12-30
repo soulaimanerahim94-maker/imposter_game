@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>المُتخفّي الفضائي أونلاين | مع أصدقائك</title>
+<script src="/socket.io/socket.io.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800;900&display=swap');
+  :root {
+    --bg: #070b14;
+    --panel: rgba(15, 23, 42, 0.94);
+    --border: rgba(148, 163, 184, 0.24);
+    --accent: #38bdf8;
+    --danger: #ef4444;
+    --success: #22c55e;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: 'Cairo', system-ui, sans-serif; }
+  #app { position: relative; width: 100%; height: 100dvh; overflow: hidden; }
+  canvas#gameCanvas { display: block; width: 100%; height: 100%; touch-action: none; }
+
+  .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; background: radial-gradient(circle at center, rgba(15,23,42,0.74), rgba(2,6,23,0.95)); backdrop-filter: blur(8px); z-index: 30; overflow-y: auto; }
+  .hidden { display: none !important; }
+  .card { width: 100%; max-width: 520px; background: var(--panel); border: 1px solid var(--border); border-radius: 24px; padding: 22px; box-shadow: 0 24px 70px rgba(0,0,0,0.65); text-align: center; }
+  .badge { display: inline-flex; padding: 4px 12px; border-radius: 999px; background: rgba(34,197,94,0.16); border: 1px solid rgba(34,197,94,0.4); color: #86efac; font-size: 12px; font-weight: 800; margin-bottom: 10px; }
+  h1.title { margin: 0 0 6px; font-size: clamp(25px, 5vw, 36px); font-weight: 900; background: linear-gradient(135deg, #f8fafc, #7dd3fc 55%, #f87171); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  .subtitle { margin: 0 0 16px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+  .field-label { display: block; text-align: right; font-size: 13px; font-weight: 700; color: #cbd5e1; margin: 10px 0 6px; }
+  .text-input { width: 100%; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--border); background: rgba(2,6,23,0.75); color: var(--text); font-family: inherit; font-size: 15px; font-weight: 700; outline: none; text-align: center; }
+  .color-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 12px; }
+  .color-swatch { width: 32px; height: 32px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; }
+  .color-swatch.active { border-color: #fff; transform: scale(1.15); box-shadow: 0 0 12px rgba(255,255,255,0.6); }
+  .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .btn-primary, .btn-secondary { width: 100%; padding: 12px 16px; border-radius: 14px; border: none; color: #fff; font-family: inherit; font-size: 16px; font-weight: 900; cursor: pointer; }
+  .btn-primary { background: linear-gradient(135deg, #0ea5e9, #2563eb); }
+  .btn-secondary { background: rgba(51,65,85,0.9); border: 1px solid var(--border); }
+  .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+  .room-code-box { font-size: 32px; font-weight: 900; letter-spacing: 6px; color: #fde047; background: rgba(2,6,23,0.7); border: 2px dashed rgba(250,204,21,0.5); border-radius: 16px; padding: 10px; margin: 10px 0; cursor: pointer; }
+  .lobby-players { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 14px 0; }
+  .lobby-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; background: rgba(30,41,59,0.85); border: 1px solid var(--border); font-size: 13px; font-weight: 800; }
+  .dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; }
+
+  /* HUD */
+  #hud { position: absolute; inset: 0; pointer-events: none; z-index: 10; }
+  .hud-top { display: flex; justify-content: space-between; align-items: flex-start; padding: 12px 14px; }
+  .task-panel { background: rgba(15,23,42,0.85); border: 1px solid var(--border); border-radius: 14px; padding: 8px 12px; min-width: 185px; }
+  .task-bar-wrap { display: flex; justify-content: space-between; font-size: 11px; font-weight: 800; margin-bottom: 4px; }
+  .task-progress { width: 100%; height: 10px; border-radius: 999px; background: rgba(255,255,255,0.12); overflow: hidden; }
+  .task-progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #22c55e, #4ade80); transition: width 0.3s; }
+  .role-chip { display: inline-block; margin-top: 6px; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; }
+  .role-chip.crew { background: rgba(34,197,94,0.2); color: #86efac; }
+  .role-chip.imposter { background: rgba(239,68,68,0.25); color: #fca5a5; }
+  .room-pill { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); background: rgba(15,23,42,0.85); border: 1px solid var(--border); padding: 4px 14px; border-radius: 999px; font-size: 13px; font-weight: 800; }
+
+  .hud-bottom { position: absolute; bottom: 14px; left: 14px; right: 14px; display: flex; align-items: flex-end; justify-content: space-between; }
+  .joystick-wrap { position: relative; width: 112px; height: 112px; border-radius: 50%; background: rgba(15,23,42,0.55); border: 2px solid rgba(148,163,184,0.3); pointer-events: auto; touch-action: none; }
+  .joystick-knob { position: absolute; width: 46px; height: 46px; border-radius: 50%; background: rgba(248,250,252,0.8); left: 50%; top: 50%; transform: translate(-50%,-50%); pointer-events: none; }
+  .action-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: 240px; pointer-events: auto; }
+  .act-btn { position: relative; min-width: 66px; height: 66px; border-radius: 16px; border: 2px solid rgba(255,255,255,0.28); background: rgba(30,41,59,0.9); color: #fff; font-family: inherit; font-size: 12px; font-weight: 900; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .act-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+  .act-btn.use { background: rgba(14,165,233,0.9); }
+  .act-btn.report { background: rgba(245,158,11,0.92); color: #111827; }
+  .act-btn.kill { background: rgba(220,38,38,0.92); }
+  .act-btn.sabotage { background: rgba(147,51,234,0.9); }
+  .act-btn.vent { background: rgba(71,85,105,0.92); }
+  .cool-badge { position: absolute; inset: 0; border-radius: 14px; background: rgba(2,6,23,0.74); display: flex; align-items: center; justify-content: center; font-size: 18px; }
+
+  /* Meeting */
+  .meeting-card { max-width: 680px; text-align: right; padding: 18px; }
+  .meeting-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; }
+  @media (max-width: 640px) { .meeting-grid { grid-template-columns: 1fr; } }
+  .players-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .vote-item { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-radius: 12px; background: rgba(30,41,59,0.85); border: 1px solid var(--border); cursor: pointer; }
+  .vote-item.dead { opacity: 0.4; text-decoration: line-through; cursor: not-allowed; }
+  .chat-box { display: flex; flex-direction: column; background: rgba(2,6,23,0.72); border: 1px solid var(--border); border-radius: 14px; padding: 8px; height: 240px; }
+  .chat-log { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; }
+  .chat-msg { font-size: 12px; background: rgba(30,41,59,0.75); padding: 5px 8px; border-radius: 9px; }
+  .chat-input-row { display: flex; gap: 6px; margin-top: 6px; }
+  .chat-input-row input { flex: 1; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--border); background: #0f172a; color: #fff; font-family: inherit; user-select: text; }
+  .chat-input-row button { padding: 7px 12px; border-radius: 10px; border: none; background: #0ea5e9; color: #fff; font-family: inherit; font-weight: 800; cursor: pointer; }
+
+  /* Real Manual Tasks */
+  .task-card { max-width: 440px; }
+  canvas.mini-canvas { width: 100%; height: 240px; background: #0f172a; border: 2px solid var(--border); border-radius: 16px; touch-action: none; display: block; margin: 10px 0; }
+  .card-track { position: relative; width: 100%; height: 84px; background: #1e293b; border: 2px solid #475569; border-radius: 14px; margin: 18px 0 8px; overflow: hidden; touch-action: none; }
+  .card-slot-line { position: absolute; left: 0; right: 0; top: 38px; height: 8px; background: #020617; }
+  .swipe-card { position: absolute; top: 10px; left: 8px; width: 106px; height: 60px; border-radius: 10px; background: linear-gradient(135deg, #38bdf8, #1d4ed8); border: 2px solid #fff; color: #fff; font-size: 12px; font-weight: 900; display: flex; align-items: center; justify-content: center; cursor: grab; touch-action: none; }
+  .fuel-tank { width: 140px; height: 180px; margin: 14px auto; border: 4px solid #64748b; border-radius: 18px; background: #0f172a; position: relative; overflow: hidden; }
+  .fuel-liquid { position: absolute; bottom: 0; left: 0; right: 0; height: 0%; background: linear-gradient(180deg, #facc15, #ea580c); transition: height 0.05s linear; }
+  .seq-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+  .seq-btn { height: 58px; border-radius: 12px; border: 2px solid #334155; background: #1e293b; color: #fff; font-size: 18px; font-weight: 900; cursor: pointer; }
+  .seq-btn.lit { background: #38bdf8; border-color: #fff; box-shadow: 0 0 18px rgba(56,189,248,0.8); }
+
+  #toast { position: absolute; bottom: 130px; left: 50%; transform: translateX(-50%); background: rgba(15,23,42,0.95); border: 1px solid #38bdf8; padding: 8px 16px; border-radius: 999px; font-size: 13px; font-weight: 800; z-index: 50; white-space: nowrap; }
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div class="hud-top">
+      <div class="task-panel">
+        <div class="task-bar-wrap">
+          <span>مهام الفريق</span>
+          <span id="taskCounter">0 / 0</span>
+        </div>
+        <div class="task-progress"><div class="task-progress-fill" id="taskFill"></div></div>
+        <span class="role-chip crew" id="hudRoleChip">عضو طاقم</span>
+      </div>
+      <div class="room-pill" id="roomPill">غرفة الطعام</div>
+      <div style="font-size:12px;font-weight:900;background:rgba(15,23,42,0.85);padding:6px 12px;border-radius:12px;border:1px solid var(--border);" id="hudRoomCode">----</div>
+    </div>
+
+    <div class="hud-bottom">
+      <div class="joystick-wrap" id="joystick"><div class="joystick-knob" id="joystickKnob"></div></div>
+      <div class="action-buttons">
+        <button class="act-btn vent hidden" id="ventBtn">🌀<span>تهوية</span></button>
+        <button class="act-btn sabotage hidden" id="sabotageBtn">⚡<span>تخريب</span><div class="cool-badge hidden" id="sabCool"></div></button>
+        <button class="act-btn kill hidden" id="killBtn">⚔️<span>تصفية</span><div class="cool-badge hidden" id="killCool"></div></button>
+        <button class="act-btn report" id="reportBtn" disabled>📢<span>بلاغ</span></button>
+        <button class="act-btn use" id="useBtn" disabled>🔧<span>مهمة</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Connect / Home Overlay -->
+  <div id="homeOverlay" class="overlay">
+    <div class="card">
+      <div class="badge">🌐 أونلاين حقيقي · بدون بوتات · مهام يدوية</div>
+      <h1 class="title">المُتخفّي الفضائي</h1>
+      <p class="subtitle">أنشئ غرفة وشارك الرمز مع أصدقائك ليدخلوا من هواتفهم أو أجهزتهم ويلعبوا معك مباشرةً!</p>
+
+      <label class="field-label">اسمك</label>
+      <input id="nameInput" class="text-input" maxlength="12" value="لاعب" />
+
+      <label class="field-label">لون رائد الفضاء</label>
+      <div class="color-row" id="colorRow"></div>
+
+      <button class="btn-primary" id="createRoomBtn">إنشاء غرفة جديدة</button>
+
+      <div style="margin:14px 0 6px;color:var(--muted);font-size:13px;">— أو أدخل رمز غرفة صديقك —</div>
+      <div style="display:flex;gap:8px;">
+        <input id="codeInput" class="text-input" maxlength="5" placeholder="مثال: A7K9P" style="text-transform:uppercase;" />
+        <button class="btn-secondary" id="joinRoomBtn" style="width:130px;">انضمام</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lobby Overlay -->
+  <div id="lobbyOverlay" class="overlay hidden">
+    <div class="card">
+      <div class="badge">غرفة الانتظار (لاعبون حقيقيون فقط)</div>
+      <div class="room-code-box" id="lobbyCode" title="اضغط للنسخ">-----</div>
+      <p class="subtitle">اضغط على الرمز لنسخه وإرساله لأصدقائك. (الحد الأدنى لبدء الجولة: 3 لاعبين)</p>
+      <div class="lobby-players" id="lobbyPlayers"></div>
+      <div class="chat-box" style="height:150px;margin:10px 0 12px;text-align:right;">
+        <div class="chat-log" id="lobbyChatLog"></div>
+        <div class="chat-input-row">
+          <input id="lobbyChatInput" type="text" placeholder="دردشة حرة مع اللاعبين..." maxlength="120" />
+          <button id="sendLobbyChatBtn">إرسال</button>
+        </div>
+      </div>
+      <button class="btn-primary" id="startGameBtn" disabled>ابدأ الجولة</button>
+    </div>
+  </div>
+
+  <!-- Role Reveal -->
+  <div id="revealOverlay" class="overlay hidden">
+    <div class="card">
+      <h2 id="revealTitle" style="font-size:38px;margin:8px 0;">عضو طاقم</h2>
+      <p id="revealDesc" class="subtitle"></p>
+      <button class="btn-primary" id="enterGameBtn">دخول المركبة</button>
+    </div>
+  </div>
+
+  <!-- Real Manual Task Modal -->
+  <div id="taskOverlay" class="overlay hidden">
+    <div class="card task-card">
+      <h2 id="taskTitle" style="margin:0 0 4px;font-size:20px;font-weight:900;">مهمة</h2>
+      <p id="taskSub" class="subtitle" style="margin-bottom:8px;"></p>
+      <div id="taskBody"></div>
+      <button class="btn-secondary" id="closeTaskBtn" style="margin-top:10px;">إغلاق</button>
+    </div>
+  </div>
+
+  <!-- Meeting Overlay -->
+  <div id="meetingOverlay" class="overlay hidden">
+    <div class="card meeting-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:8px;margin-bottom:10px;">
+        <h2 id="meetingTitle" style="margin:0;font-size:18px;color:#fde047;">🚨 اجتماع طارئ</h2>
+        <span id="meetingTimer" style="font-weight:900;color:#fca5a5;">45ث</span>
+      </div>
+      <div class="meeting-grid">
+        <div class="players-list" id="voteList"></div>
+        <div class="chat-box">
+          <div class="chat-log" id="chatLog"></div>
+          <div class="chat-input-row">
+            <input id="chatInput" type="text" placeholder="اكتب رسالتك للاعبين..." maxlength="120" />
+            <button id="sendChatBtn">إرسال</button>
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;">
+        <button class="btn-secondary" id="skipVoteBtn" style="width:auto;padding:8px 18px;font-size:13px;">تخطي التصويت</button>
+        <span id="voteHint" style="font-size:12px;color:#cbd5e1;font-weight:700;">اضغط على اسم اللاعب للتصويت ضده</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ejection / End -->
+  <div id="resultOverlay" class="overlay hidden">
+    <div class="card">
+      <h2 id="resultTitle" style="font-size:28px;margin:6px 0;"></h2>
+      <p id="resultSub" class="subtitle"></p>
+      <button class="btn-primary" id="resultBtn">متابعة</button>
+    </div>
+  </div>
+
+  <div id="toast" class="hidden"></div>
+</div>
+
+<script>
+(() => {
+  const socket = io();
+  const COLORS = ['#ef4444','#3b82f6','#22c55e','#eab308','#a855f7','#f97316','#06b6d4','#ec4899'];
+
+  const ROOMS = [
+    { id: 'cafe', name: 'غرفة الطعام', x: 560, y: 310, w: 480, h: 360, floor: '#1e293b', accent: '#38bdf8' },
+    { id: 'bridge', name: 'غرفة القيادة', x: 1120, y: 120, w: 360, h: 310, floor: '#1e2433', accent: '#818cf8' },
+    { id: 'medbay', name: 'المختبر الطبي', x: 120, y: 120, w: 340, h: 300, floor: '#162a2d', accent: '#2dd4bf' },
+    { id: 'reactor', name: 'غرفة المفاعل', x: 120, y: 550, w: 340, h: 330, floor: '#2a1d26', accent: '#f43f5e' },
+    { id: 'elec', name: 'الكهرباء', x: 560, y: 740, w: 300, h: 180, floor: '#292519', accent: '#facc15' },
+    { id: 'storage', name: 'المستودع', x: 1090, y: 560, w: 390, h: 320, floor: '#26211e', accent: '#fb923c' }
+  ];
+  const CORRIDORS = [
+    { x: 460, y: 350, w: 100, h: 80 }, { x: 1040, y: 340, w: 80, h: 80 },
+    { x: 240, y: 420, w: 90, h: 130 }, { x: 460, y: 590, w: 100, h: 80 },
+    { x: 665, y: 670, w: 90, h: 70 },  { x: 1040, y: 580, w: 50, h: 85 },
+    { x: 860, y: 790, w: 230, h: 70 }, { x: 1250, y: 430, w: 90, h: 130 }
+  ];
+  const WALKABLE = [...ROOMS, ...CORRIDORS];
+  const VENTS = [
+    { id: 'v1', x: 185, y: 185, target: 'v2' },
+    { id: 'v2', x: 185, y: 810, target: 'v3' },
+    { id: 'v3', x: 1410, y: 185, target: 'v4' },
+    { id: 'v4', x: 1410, y: 810, target: 'v1' }
+  ];
+  const TASKS = [
+    { id: 't_wires', x: 615, y: 830, title: 'إصلاح الأسلاك (اسحب ووصل)', type: 'wires' },
+    { id: 't_card', x: 1345, y: 265, title: 'تمرير بطاقة الهوية', type: 'card' },
+    { id: 't_asteroids', x: 280, y: 230, title: 'تدمير النيازك يدويًا', type: 'asteroids' },
+    { id: 't_reactor', x: 205, y: 700, title: 'معايرة المفاعل (تذكر النمط)', type: 'reactor' },
+    { id: 't_fuel', x: 1280, y: 720, title: 'تعبئة الوقود (اضغط باستمرار)', type: 'fuel' }
+  ];
+  const EMERGENCY_BTN = { x: 800, y: 490 };
+
+  let myId = null;
+  let room = null;
+  let myColorIdx = 0;
+  let myIsImposter = false;
+  let myLocal = { x: 800, y: 380, dir: 1, moving: false, walkPhase: 0 };
+  let cam = { x: 800, y: 490 };
+  let keys = {};
+  let joy = { active: false, dx: 0, dy: 0, id: null };
+  let killCd = 0, sabCd = 0;
+  let lastEmit = 0;
+  let voted = false;
+  let meetingTick = null;
+  let taskCleanup = null;
+
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const toastEl = document.getElementById('toast');
+  let toastT = null;
+
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.remove('hidden');
+    clearTimeout(toastT);
+    toastT = setTimeout(() => toastEl.classList.add('hidden'), 2400);
+  }
+
+  // Color Picker
+  const colorRow = document.getElementById('colorRow');
+  COLORS.forEach((hex, idx) => {
+    const b = document.createElement('button');
+    b.className = 'color-swatch' + (idx === 0 ? ' active' : '');
+    b.style.background = hex;
+    b.onclick = () => {
+      myColorIdx = idx;
+      document.querySelectorAll('.color-swatch').forEach(el => el.classList.remove('active'));
+      b.classList.add('active');
+    };
+    colorRow.appendChild(b);
+  });
+
+  function showOnly(id) {
+    ['homeOverlay','lobbyOverlay','revealOverlay','taskOverlay','meetingOverlay','resultOverlay'].forEach(x => {
+      document.getElementById(x).classList.toggle('hidden', x !== id);
+    });
+  }
+
+  // Room Create / Join
+  document.getElementById('createRoomBtn').onclick = () => {
+    socket.emit('createRoom', { name: document.getElementById('nameInput').value, colorIdx: myColorIdx }, res => {
+      if (res.ok) { myId = res.you; showOnly('lobbyOverlay'); }
+    });
+  };
+  document.getElementById('joinRoomBtn').onclick = () => {
+    socket.emit('joinRoom', { code: document.getElementById('codeInput').value, name: document.getElementById('nameInput').value, colorIdx: myColorIdx }, res => {
+      if (!res.ok) return toast(res.error);
+      myId = res.you;
+      showOnly('lobbyOverlay');
+    });
+  };
+  document.getElementById('lobbyCode').onclick = () => {
+    if (!room) return;
+    navigator.clipboard?.writeText(room.code).catch(() => {});
+    toast('تم نسخ رمز الغرفة: ' + room.code);
+  };
+  document.getElementById('startGameBtn').onclick = () => socket.emit('startGame');
+  document.getElementById('enterGameBtn').onclick = () => {
+    showOnly(null);
+    document.getElementById('hud').classList.remove('hidden');
+  };
+
+  // Socket Listeners
+  socket.on('errorToast', toast);
+  socket.on('roomState', st => {
+    room = st;
+    if (st.phase === 'lobby') {
+      document.getElementById('hud').classList.add('hidden');
+      showOnly('lobbyOverlay');
+      document.getElementById('lobbyCode').textContent = st.code;
+      const box = document.getElementById('lobbyPlayers');
+      box.innerHTML = st.players.map(p => `<div class="lobby-chip"><span class="dot" style="background:${p.color.hex}"></span>${p.name}${p.id === st.hostId ? ' 👑' : ''}</div>`).join('');
+      const startBtn = document.getElementById('startGameBtn');
+      startBtn.disabled = !(myId === st.hostId && st.players.length >= 3);
+      startBtn.textContent = myId === st.hostId
+        ? (st.players.length >= 3 ? 'ابدأ الجولة الآن' : `بانتظار لاعبين (${st.players.length}/3)`)
+        : 'بانتظار قائد الغرفة...';
+    } else if (st.phase === 'playing') {
+      document.getElementById('hudRoomCode').textContent = 'غرفة: ' + st.code;
+      document.getElementById('taskCounter').textContent = `${st.completedTasks} / ${st.totalTasks}`;
+      const pct = st.totalTasks ? (st.completedTasks / st.totalTasks) * 100 : 0;
+      document.getElementById('taskFill').style.width = pct + '%';
+    } else if (st.phase === 'meeting') {
+      renderVoteList();
+    }
+  });
+
+  socket.on('roleAssigned', ({ isImposter }) => {
+    myIsImposter = isImposter;
+    killCd = isImposter ? 8 : 0;
+    sabCd = 15;
+    const rt = document.getElementById('revealTitle');
+    rt.textContent = isImposter ? 'أنت المُتخفّي!' : 'أنت عضو طاقم';
+    rt.style.color = isImposter ? '#f87171' : '#4ade80';
+    document.getElementById('revealDesc').textContent = isImposter
+      ? 'تخلّص من اللاعبين الحقيقيين وخدعهم في النقاش!'
+      : 'أنجز المهام اليدوية بنفسك واكشف المُتخفّي مع أصدقائك!';
+    const chip = document.getElementById('hudRoleChip');
+    chip.textContent = isImposter ? '🕵️ المُتخفّي' : '🛠️ عضو طاقم';
+    chip.className = 'role-chip ' + (isImposter ? 'imposter' : 'crew');
+    ['killBtn','sabotageBtn','ventBtn'].forEach(id => document.getElementById(id).classList.toggle('hidden', !isImposter));
+    showOnly('revealOverlay');
+  });
+
+  socket.on('playerMoved', ({ id, x, y, dir, moving }) => {
+    if (!room) return;
+    const p = room.players.find(pl => pl.id === id);
+    if (p) { p.x = x; p.y = y; p.dir = dir; p.moving = moving; }
+  });
+
+  socket.on('youDied', () => toast('💀 تمت تصفيتك! يمكنك متابعة الجولة كشبح.'));
+
+  socket.on('meetingStarted', ({ title, seconds }) => {
+    if (taskCleanup) { taskCleanup(); taskCleanup = null; }
+    voted = false;
+    document.getElementById('meetingTitle').textContent = '🚨 ' + title;
+    document.getElementById('chatLog').innerHTML = '';
+    document.getElementById('skipVoteBtn').disabled = false;
+    document.getElementById('voteHint').textContent = 'اضغط على اسم اللاعب للتصويت ضده';
+    let s = seconds;
+    document.getElementById('meetingTimer').textContent = s + 'ث';
+    clearInterval(meetingTick);
+    meetingTick = setInterval(() => {
+      s = Math.max(0, s - 1);
+      document.getElementById('meetingTimer').textContent = s + 'ث';
+    }, 1000);
+    renderVoteList();
+    showOnly('meetingOverlay');
+  });
+
+  function appendChatTo(elId, name, color, text) {
+    const log = document.getElementById(elId);
+    if (!log) return;
+    const div = document.createElement('div');
+    div.className = 'chat-msg';
+    div.innerHTML = `<strong style="color:${color}">${name}:</strong> `;
+    div.appendChild(document.createTextNode(text));
+    log.appendChild(div);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  socket.on('chatMessage', ({ name, color, text }) => {
+    appendChatTo('chatLog', name, color, text);
+    appendChatTo('lobbyChatLog', name, color, text);
+  });
+
+  document.getElementById('sendChatBtn').onclick = sendChat;
+  document.getElementById('chatInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
+  function sendChat() {
+    const inp = document.getElementById('chatInput');
+    if (!inp.value.trim()) return;
+    socket.emit('chatMessage', { text: inp.value });
+    inp.value = '';
+  }
+
+  document.getElementById('sendLobbyChatBtn').onclick = sendLobbyChat;
+  document.getElementById('lobbyChatInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendLobbyChat(); });
+  function sendLobbyChat() {
+    const inp = document.getElementById('lobbyChatInput');
+    if (!inp.value.trim()) return;
+    socket.emit('chatMessage', { text: inp.value });
+    inp.value = '';
+  }
+
+  function renderVoteList() {
+    if (!room) return;
+    const list = document.getElementById('voteList');
+    list.innerHTML = '';
+    room.players.forEach(p => {
+      const div = document.createElement('div');
+      div.className = 'vote-item' + (!p.alive ? ' dead' : '');
+      const count = Object.values(room.votes || {}).filter(v => v === p.id).length;
+      div.innerHTML = `<span style="display:flex;align-items:center;gap:6px;"><span class="dot" style="background:${p.color.hex}"></span>${p.name}</span><span>${count ? '🗳️ ' + count : ''}</span>`;
+      div.onclick = () => {
+        if (!p.alive || voted) return;
+        const me = room.players.find(x => x.id === myId);
+        if (!me || !me.alive) return;
+        voted = true;
+        socket.emit('vote', { targetId: p.id });
+        document.getElementById('skipVoteBtn').disabled = true;
+        document.getElementById('voteHint').textContent = 'تم تسجيل صوتك!';
+      };
+      list.appendChild(div);
+    });
+  }
+  document.getElementById('skipVoteBtn').onclick = () => {
+    if (voted) return;
+    voted = true;
+    socket.emit('vote', { targetId: 'skip' });
+    document.getElementById('skipVoteBtn').disabled = true;
+    document.getElementById('voteHint').textContent = 'تم تخطي التصويت';
+  };
+
+  socket.on('meetingEnded', res => {
+    clearInterval(meetingTick);
+    document.getElementById('resultTitle').textContent = res.text;
+    document.getElementById('resultSub').textContent = res.sub;
+    const btn = document.getElementById('resultBtn');
+    btn.textContent = 'متابعة اللعب';
+    btn.onclick = () => showOnly(null);
+    showOnly('resultOverlay');
+  });
+
+  socket.on('gameEnded', ({ winner, reason, imposters }) => {
+    clearInterval(meetingTick);
+    document.getElementById('resultTitle').textContent = winner === 'crew' ? '🏆 فوز الطاقم!' : '💀 فوز المُتخفّي!';
+    document.getElementById('resultSub').textContent = `${reason} — المُتخفّي كان: ${imposters.join('، ')}`;
+    const btn = document.getElementById('resultBtn');
+    btn.textContent = myId === room?.hostId ? 'العودة للغرفة' : 'بانتظار القائد...';
+    btn.onclick = () => { if (myId === room?.hostId) socket.emit('returnToLobby'); };
+    showOnly('resultOverlay');
+  });
+
+  // ===== REAL AMONG US-STYLE MANUAL TASKS =====
+  const taskBody = document.getElementById('taskBody');
+  document.getElementById('closeTaskBtn').onclick = closeTask;
+  function closeTask() {
+    if (taskCleanup) { taskCleanup(); taskCleanup = null; }
+    showOnly(null);
+  }
+  function completeTask(taskId) {
+    socket.emit('completeTask', { taskId });
+    toast('✅ أُنجزت المهمة اليدوية!');
+    closeTask();
+  }
+
+  function openTask(t) {
+    document.getElementById('taskTitle').textContent = t.title;
+    taskBody.innerHTML = '';
+    showOnly('taskOverlay');
+
+    if (t.type === 'wires') {
+      document.getElementById('taskSub').textContent = 'اسحب كل سلك من اليسار وأوصله بنفس لونه على اليمين!';
+      const mc = document.createElement('canvas');
+      mc.className = 'mini-canvas'; mc.width = 380; mc.height = 240;
+      taskBody.appendChild(mc);
+      const m = mc.getContext('2d');
+      const cols = ['#ef4444','#3b82f6','#eab308','#ec4899'];
+      const left = cols.map((c, i) => ({ c, x: 42, y: 38 + i * 54 }));
+      const rightOrder = [cols[2], cols[0], cols[3], cols[1]];
+      const right = rightOrder.map((c, i) => ({ c, x: 338, y: 38 + i * 54 }));
+      const connected = {};
+      let dragging = null, px = 0, py = 0;
+
+      function draw() {
+        m.clearRect(0, 0, 380, 240);
+        Object.entries(connected).forEach(([c]) => {
+          const a = left.find(x => x.c === c), b = right.find(x => x.c === c);
+          m.strokeStyle = c; m.lineWidth = 10; m.lineCap = 'round';
+          m.beginPath(); m.moveTo(a.x, a.y); m.lineTo(b.x, b.y); m.stroke();
+        });
+        if (dragging) {
+          m.strokeStyle = dragging.c; m.lineWidth = 10; m.lineCap = 'round';
+          m.beginPath(); m.moveTo(dragging.x, dragging.y); m.lineTo(px, py); m.stroke();
+        }
+        [...left, ...right].forEach(p => {
+          m.fillStyle = p.c; m.beginPath(); m.arc(p.x, p.y, 16, 0, Math.PI * 2); m.fill();
+          m.strokeStyle = '#fff'; m.lineWidth = 3; m.stroke();
+        });
+      }
+      function pos(e) {
+        const r = mc.getBoundingClientRect();
+        return { x: (e.clientX - r.left) * (380 / r.width), y: (e.clientY - r.top) * (240 / r.height) };
+      }
+      mc.onpointerdown = e => {
+        const p = pos(e);
+        dragging = left.find(n => !connected[n.c] && Math.hypot(p.x - n.x, p.y - n.y) < 28) || null;
+        px = p.x; py = p.y; draw();
+      };
+      mc.onpointermove = e => { if (!dragging) return; const p = pos(e); px = p.x; py = p.y; draw(); };
+      mc.onpointerup = e => {
+        if (!dragging) return;
+        const p = pos(e);
+        const match = right.find(n => n.c === dragging.c && Math.hypot(p.x - n.x, p.y - n.y) < 32);
+        if (match) connected[dragging.c] = true;
+        dragging = null; draw();
+        if (Object.keys(connected).length === cols.length) setTimeout(() => completeTask(t.id), 250);
+      };
+      draw();
+    } else if (t.type === 'card') {
+      document.getElementById('taskSub').textContent = 'اسحب البطاقة من اليسار لليمين بسرعة متوسطة (ليست بطيئة ولا سريعة جدًا)!';
+      const track = document.createElement('div'); track.className = 'card-track';
+      track.innerHTML = '<div class="card-slot-line"></div>';
+      const card = document.createElement('div'); card.className = 'swipe-card'; card.textContent = 'بطاقة طاقم ◀';
+      track.appendChild(card);
+      const status = document.createElement('div'); status.style.fontWeight = '800'; status.textContent = 'اسحب البطاقة عبر الشق...';
+      taskBody.append(track, status);
+
+      let dragging = false, startX = 0, startTime = 0;
+      card.onpointerdown = e => {
+        dragging = true; startX = e.clientX; startTime = performance.now();
+        card.setPointerCapture(e.pointerId);
+      };
+      card.onpointermove = e => {
+        if (!dragging) return;
+        const max = track.clientWidth - card.offsetWidth - 16;
+        const dx = Math.max(0, Math.min(max, e.clientX - startX));
+        card.style.left = (8 + dx) + 'px';
+      };
+      card.onpointerup = e => {
+        if (!dragging) return; dragging = false;
+        const max = track.clientWidth - card.offsetWidth - 16;
+        const dx = e.clientX - startX;
+        const dt = (performance.now() - startTime) / 1000;
+        if (dx < max * 0.85) status.textContent = '❌ قراءة غير مكتملة، اسحبها للنهاية!';
+        else if (dt < 0.32) status.textContent = '⚡ سريعة جدًا! حاول أبطأ قليلًا.';
+        else if (dt > 1.45) status.textContent = '🐢 بطيئة جدًا! حاول أسرع قليلًا.';
+        else { status.textContent = '✅ تم قبول البطاقة!'; setTimeout(() => completeTask(t.id), 300); return; }
+        card.style.left = '8px';
+      };
+    } else if (t.type === 'asteroids') {
+      document.getElementById('taskSub').textContent = 'اضغط على 8 نيازك لتدميرها قبل أن تمر!';
+      const mc = document.createElement('canvas'); mc.className = 'mini-canvas'; mc.width = 380; mc.height = 240;
+      const cnt = document.createElement('div'); cnt.style.fontWeight = '900'; cnt.textContent = 'تم تدمير: 0 / 8';
+      taskBody.append(mc, cnt);
+      const m = mc.getContext('2d');
+      let killed = 0;
+      const rocks = Array.from({ length: 4 }, () => ({ x: Math.random() * 320 + 30, y: Math.random() * 180 + 30, vx: (Math.random() - 0.5) * 140, vy: (Math.random() - 0.5) * 140, r: 22 }));
+      let active = true;
+      taskCleanup = () => { active = false; };
+      mc.onpointerdown = e => {
+        const r = mc.getBoundingClientRect();
+        const x = (e.clientX - r.left) * (380 / r.width), y = (e.clientY - r.top) * (240 / r.height);
+        rocks.forEach(rk => {
+          if (Math.hypot(x - rk.x, y - rk.y) < rk.r + 14) {
+            killed++; cnt.textContent = `تم تدمير: ${killed} / 8`;
+            rk.x = Math.random() * 320 + 30; rk.y = Math.random() * 180 + 30;
+            if (killed >= 8) completeTask(t.id);
+          }
+        });
+      };
+      let last = performance.now();
+      function tick(now) {
+        if (!active) return;
+        const dt = (now - last) / 1000; last = now;
+        m.clearRect(0, 0, 380, 240);
+        rocks.forEach(rk => {
+          rk.x += rk.vx * dt; rk.y += rk.vy * dt;
+          if (rk.x < 24 || rk.x > 356) rk.vx *= -1;
+          if (rk.y < 24 || rk.y > 216) rk.vy *= -1;
+          m.fillStyle = '#78716c'; m.beginPath(); m.arc(rk.x, rk.y, rk.r, 0, Math.PI * 2); m.fill();
+          m.strokeStyle = '#d6d3d1'; m.lineWidth = 2; m.stroke();
+        });
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    } else if (t.type === 'fuel') {
+      document.getElementById('taskSub').textContent = 'اضغط مع الاستمرار على الزر حتى يمتلئ الخزان بالكامل!';
+      const tank = document.createElement('div'); tank.className = 'fuel-tank';
+      const liq = document.createElement('div'); liq.className = 'fuel-liquid'; tank.appendChild(liq);
+      const btn = document.createElement('button'); btn.className = 'btn-primary'; btn.textContent = 'اضغط مع الاستمرار للتعبئة';
+      taskBody.append(tank, btn);
+      let pct = 0, holding = false;
+      const iv = setInterval(() => {
+        if (holding) {
+          pct = Math.min(100, pct + 2.4);
+          liq.style.height = pct + '%';
+          if (pct >= 100) { clearInterval(iv); completeTask(t.id); }
+        }
+      }, 45);
+      taskCleanup = () => clearInterval(iv);
+      btn.onpointerdown = () => holding = true;
+      btn.onpointerup = () => holding = false;
+      btn.onpointerleave = () => holding = false;
+    } else if (t.type === 'reactor') {
+      document.getElementById('taskSub').textContent = 'احفظ ترتيب الإضاءة ثم أعد الضغط عليه بنفسك!';
+      const seq = [Math.floor(Math.random()*9), Math.floor(Math.random()*9), Math.floor(Math.random()*9), Math.floor(Math.random()*9)];
+      const grid = document.createElement('div'); grid.className = 'seq-grid';
+      const btns = [];
+      let userIdx = 0, locked = true;
+      for (let i = 0; i < 9; i++) {
+        const b = document.createElement('button'); b.className = 'seq-btn'; b.textContent = i + 1;
+        b.onclick = () => {
+          if (locked) return;
+          if (i === seq[userIdx]) {
+            b.classList.add('lit'); setTimeout(() => b.classList.remove('lit'), 200);
+            userIdx++;
+            if (userIdx === seq.length) setTimeout(() => completeTask(t.id), 250);
+          } else {
+            userIdx = 0; toast('خطأ! شاهد النمط مجددًا.'); playSeq();
+          }
+        };
+        btns.push(b); grid.appendChild(b);
+      }
+      taskBody.appendChild(grid);
+      function playSeq() {
+        locked = true;
+        seq.forEach((cell, idx) => {
+          setTimeout(() => {
+            btns[cell].classList.add('lit');
+            setTimeout(() => btns[cell].classList.remove('lit'), 320);
+            if (idx === seq.length - 1) setTimeout(() => locked = false, 350);
+          }, 500 + idx * 550);
+        });
+      }
+      playSeq();
+    }
+  }
+
+  // ===== Controls & Movement =====
+  window.addEventListener('keydown', e => {
+    const k = e.key.toLowerCase(); keys[k] = true;
+    if (!room || room.phase !== 'playing') return;
+    if (k === 'e') document.getElementById('useBtn').click();
+    if (k === 'r') document.getElementById('reportBtn').click();
+    if (k === 'k') document.getElementById('killBtn').click();
+  });
+  window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+  const joyWrap = document.getElementById('joystick'), joyKnob = document.getElementById('joystickKnob');
+  joyWrap.onpointerdown = e => { joy.active = true; joy.id = e.pointerId; joyWrap.setPointerCapture(e.pointerId); updJoy(e); };
+  joyWrap.onpointermove = e => { if (joy.active && e.pointerId === joy.id) updJoy(e); };
+  joyWrap.onpointerup = joyWrap.onpointercancel = () => { joy.active = false; joy.dx = joy.dy = 0; joyKnob.style.transform = 'translate(-50%,-50%)'; };
+  function updJoy(e) {
+    const r = joyWrap.getBoundingClientRect();
+    let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+    const d = Math.hypot(dx, dy); if (d > 38) { dx = dx / d * 38; dy = dy / d * 38; }
+    joy.dx = dx / 38; joy.dy = dy / 38;
+    joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+  }
+
+  function isWalkable(x, y, r = 18) {
+    return [[x-r,y-r],[x+r,y-r],[x-r,y+r],[x+r,y+r]].every(([px,py]) => WALKABLE.some(b => px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h));
+  }
+  function getMe() { return room?.players.find(p => p.id === myId); }
+
+  document.getElementById('useBtn').onclick = () => {
+    const me = getMe(); if (!me || !me.alive || room?.phase !== 'playing') return;
+    if (Math.hypot(myLocal.x - EMERGENCY_BTN.x, myLocal.y - EMERGENCY_BTN.y) < 82) {
+      socket.emit('startMeeting', { bodyName: null }); return;
+    }
+    const t = TASKS.find(x => !me.tasksDone.includes(x.id) && Math.hypot(myLocal.x - x.x, myLocal.y - x.y) < 75);
+    if (t && !myIsImposter) openTask(t);
+  };
+  document.getElementById('reportBtn').onclick = () => {
+    const b = room?.bodies.find(x => Math.hypot(myLocal.x - x.x, myLocal.y - x.y) < 95);
+    if (b) socket.emit('startMeeting', { bodyName: b.name });
+  };
+  document.getElementById('killBtn').onclick = () => {
+    if (!myIsImposter || killCd > 0) return;
+    const t = room?.players.find(p => p.alive && p.id !== myId && Math.hypot(myLocal.x - p.x, myLocal.y - p.y) < 90);
+    if (t) { socket.emit('kill', { targetId: t.id }); killCd = 15; }
+  };
+  document.getElementById('sabotageBtn').onclick = () => {
+    if (!myIsImposter || sabCd > 0) return;
+    socket.emit('sabotage'); sabCd = 25;
+  };
+  document.getElementById('ventBtn').onclick = () => {
+    const v = VENTS.find(x => Math.hypot(myLocal.x - x.x, myLocal.y - x.y) < 75);
+    if (v) { const d = VENTS.find(x => x.id === v.target); myLocal.x = d.x; myLocal.y = d.y; }
+  };
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = window.innerWidth * dpr; canvas.height = window.innerHeight * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.onresize = resize; resize();
+
+  function rr(x, y, w, h, r) {
+    ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
+  }
+
+  let lastTs = performance.now();
+  function loop(ts) {
+    const dt = Math.min(0.05, (ts - lastTs) / 1000); lastTs = ts;
+    if (room && room.phase === 'playing') {
+      if (killCd > 0) killCd = Math.max(0, killCd - dt);
+      if (sabCd > 0) sabCd = Math.max(0, sabCd - dt);
+      let vx = (keys['d']||keys['arrowright']?1:0) - (keys['a']||keys['arrowleft']?1:0);
+      let vy = (keys['s']||keys['arrowdown']?1:0) - (keys['w']||keys['arrowup']?1:0);
+      if (joy.active) { vx = joy.dx; vy = joy.dy; }
+      const m = Math.hypot(vx, vy);
+      if (m > 0.08) {
+        const sp = 225;
+        const nx = (vx / Math.max(1, m)) * sp * dt, ny = (vy / Math.max(1, m)) * sp * dt;
+        if (isWalkable(myLocal.x + nx, myLocal.y)) myLocal.x += nx;
+        if (isWalkable(myLocal.x, myLocal.y + ny)) myLocal.y += ny;
+        if (Math.abs(nx) > 0.1) myLocal.dir = nx >= 0 ? 1 : -1;
+        myLocal.moving = true; myLocal.walkPhase += dt * 13;
+      } else myLocal.moving = false;
+
+      if (ts - lastEmit > 50) {
+        lastEmit = ts;
+        socket.emit('move', { x: myLocal.x, y: myLocal.y, dir: myLocal.dir, moving: myLocal.moving });
+      }
+      cam.x += (myLocal.x - cam.x) * Math.min(1, dt * 8);
+      cam.y += (myLocal.y - cam.y) * Math.min(1, dt * 8);
+
+      const me = getMe();
+      const nearTask = me && !myIsImposter && TASKS.find(t => !me.tasksDone.includes(t.id) && Math.hypot(myLocal.x - t.x, myLocal.y - t.y) < 75);
+      const nearBtn = Math.hypot(myLocal.x - EMERGENCY_BTN.x, myLocal.y - EMERGENCY_BTN.y) < 82;
+      document.getElementById('useBtn').disabled = !(me?.alive && (nearTask || nearBtn));
+      document.getElementById('reportBtn').disabled = !(me?.alive && room.bodies.some(b => Math.hypot(myLocal.x - b.x, myLocal.y - b.y) < 95));
+      document.getElementById('killBtn').disabled = !(myIsImposter && me?.alive && killCd <= 0 && room.players.some(p => p.alive && p.id !== myId && Math.hypot(myLocal.x - p.x, myLocal.y - p.y) < 90));
+      document.getElementById('killCool').classList.toggle('hidden', killCd <= 0);
+      document.getElementById('killCool').textContent = Math.ceil(killCd);
+      document.getElementById('sabotageBtn').disabled = !(myIsImposter && me?.alive && sabCd <= 0);
+      document.getElementById('sabCool').classList.toggle('hidden', sabCd <= 0);
+      document.getElementById('sabCool').textContent = Math.ceil(sabCd);
+      document.getElementById('ventBtn').disabled = !(myIsImposter && me?.alive && VENTS.some(v => Math.hypot(myLocal.x - v.x, myLocal.y - v.y) < 75));
+      const rm = ROOMS.find(r => myLocal.x >= r.x && myLocal.x <= r.x + r.w && myLocal.y >= r.y && myLocal.y <= r.y + r.h);
+      document.getElementById('roomPill').textContent = rm ? rm.name : 'الممر';
+    }
+
+    // Draw
+    const w = window.innerWidth, h = window.innerHeight;
+    ctx.fillStyle = '#050811'; ctx.fillRect(0, 0, w, h);
+    ctx.save(); ctx.translate(w / 2 - cam.x, h / 2 - cam.y);
+    CORRIDORS.forEach(c => { ctx.fillStyle = '#172033'; ctx.fillRect(c.x, c.y, c.w, c.h); ctx.strokeStyle = '#334155'; ctx.lineWidth = 4; ctx.strokeRect(c.x, c.y, c.w, c.h); });
+    ROOMS.forEach(r => {
+      ctx.fillStyle = r.floor; rr(r.x, r.y, r.w, r.h, 18); ctx.fill();
+      ctx.strokeStyle = r.accent; ctx.lineWidth = 3; ctx.globalAlpha = 0.55; rr(r.x, r.y, r.w, r.h, 18); ctx.stroke(); ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.font = '900 22px Cairo, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(r.name, r.x + r.w / 2, r.y + 42);
+    });
+    // Emergency button
+    ctx.fillStyle = '#334155'; ctx.beginPath(); ctx.ellipse(EMERGENCY_BTN.x, EMERGENCY_BTN.y, 68, 50, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(EMERGENCY_BTN.x, EMERGENCY_BTN.y, 18, 0, Math.PI * 2); ctx.fill();
+    // Vents
+    VENTS.forEach(v => { ctx.fillStyle = '#0f172a'; rr(v.x-18, v.y-14, 36, 28, 6); ctx.fill(); ctx.strokeStyle = '#64748b'; ctx.lineWidth = 2; ctx.stroke(); });
+    // Tasks
+    const me = getMe();
+    TASKS.forEach(t => {
+      if (me && !myIsImposter && me.tasksDone.includes(t.id)) return;
+      ctx.fillStyle = myIsImposter ? '#64748b' : '#facc15';
+      ctx.beginPath(); ctx.arc(t.x, t.y, 13, 0, Math.PI * 2); ctx.fill();
+    });
+    // Bodies
+    (room?.bodies || []).forEach(b => {
+      ctx.fillStyle = b.color.hex; ctx.beginPath(); ctx.ellipse(b.x, b.y, 16, 10, 0, 0, Math.PI * 2); ctx.fill();
+    });
+    // Players
+    (room?.players || []).forEach(p => {
+      if (!p.alive && p.id !== myId) return;
+      const px = p.id === myId ? myLocal.x : p.x;
+      const py = p.id === myId ? myLocal.y : p.y;
+      ctx.save(); ctx.translate(px, py);
+      if (!p.alive) ctx.globalAlpha = 0.4;
+      ctx.fillStyle = p.color.hex; ctx.strokeStyle = '#090d16'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.ellipse(0, 2, 17, 20, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#bae6fd'; rr(p.dir >= 0 ? 1 : -19, -11, 18, 12, 6); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.font = '700 13px Cairo, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(p.name, 0, -28);
+      ctx.restore();
+    });
+    ctx.restore();
+
+    if (room && room.sabotageUntil > Date.now() && !myIsImposter) {
+      const g = ctx.createRadialGradient(w/2, h/2, 70, w/2, h/2, Math.max(w,h)*0.55);
+      g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.88)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
